@@ -1,0 +1,135 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+  
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email == 'dtrustarscientist@gmail.com';
+    }
+
+    // Usually checking an admins collection is better, but this handles initial spin-up
+    function isAdmin() {
+      // In a real production app, we would verify against an admins list or claims
+      return isBootstrappedAdmin() || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidId(id) { 
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+    }
+
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'role', 'coinBalance', 'points', 'createdAt'])
+        && data.id is string
+        && data.name is string && data.name.size() <= 100
+        && data.email is string && data.email.size() <= 100
+        && data.role in ['admin', 'student', 'parent', 'org_admin', 'instructor']
+        && data.coinBalance is number
+        && data.points is number;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn(); // Opened explicitly so standard users can fetch the leaderboard!
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming()) && incoming().role in ['student', 'parent', 'org_admin'] && incoming().coinBalance == 0 && incoming().points == 0;
+      
+      // Allow users to decrement their own coin balance. Only admins can increment. 
+      allow update: if isAdmin() || (
+        request.auth.uid == userId 
+        && incoming().diff(existing()).affectedKeys().hasOnly(['coinBalance'])
+        && incoming().coinBalance <= existing().coinBalance
+      );
+    }
+
+    function isValidLead(data) {
+      return data.keys().hasAll(['name', 'phone', 'interestTrack', 'status', 'createdAt'])
+        && data.name is string && data.name.size() <= 100
+        && data.phone is string && data.phone.size() <= 20
+        && data.interestTrack is string
+        && data.status in ['new', 'contacted', 'converted'];
+    }
+
+    match /leads/{leadId} {
+      // Allow any user to create a lead (or we can assume this acts like a public contact form, but for now we require sign in? Wait, normally a lead comes from an unauthenticated user on the website. But this is the admin dashboard PWA. So only signed-in admins create leads here.)
+      // "Lead -> Conversion: User submits form, Admin converts manually". For MVP, assume admins capture leads or authenticated users capture leads. Let's allow public lead creation or at least signed-in user lead creation. Let's make it anyone can create (for a future generic form), but only admins can read/update.
+      allow create: if incoming().status == 'new';
+      allow read: if isAdmin();
+      allow update: if isAdmin() && isValidLead(incoming()) && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+    }
+
+    function isValidCohort(data) {
+      return data.keys().hasAll(['name', 'track', 'mode', 'capacity', 'studentsCount', 'createdAt'])
+        && data.name is string && data.name.size() <= 100
+        && data.track is string && data.track.size() <= 50
+        && data.mode in ['online', 'physical', 'hybrid']
+        && data.capacity is number && data.capacity >= 0 && data.capacity <= 1000
+        && data.studentsCount is number && data.studentsCount >= 0;
+    }
+
+    match /cohorts/{cohortId} {
+      allow read: if isSignedIn(); // Any signed-in user can read cohorts
+      allow create: if isAdmin() && isValidCohort(incoming()) && incoming().studentsCount == 0;
+      allow update: if isAdmin() && isValidCohort(incoming()) && incoming().diff(existing()).affectedKeys().hasAny(['studentsCount', 'capacity', 'name', 'track', 'mode']); // Simplified strictness for MVP
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['userId', 'name', 'cohortId', 'status', 'progress', 'skillLevel', 'joinedAt'])
+        && data.userId is string && data.userId.size() <= 128
+        && data.name is string && data.name.size() <= 100
+        && data.cohortId is string && data.cohortId.size() <= 128
+        && data.status in ['trial', 'active', 'completed', 'dropped']
+        && data.progress is number && data.progress >= 0 && data.progress <= 100
+        && data.skillLevel in ['beginner', 'intermediate', 'advanced'];
+    }
+
+    match /students/{studentId} {
+      allow get: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      // Explicit constraint on the list query: the client MUST supply where('userId', '==', user.uid)
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin() && isValidStudent(incoming());
+      allow update: if isAdmin() && isValidStudent(incoming()); // Only admin can update progress/status
+    }
+
+    // PHASE 2 - MONETIZATION & RESOURCES
+    match /resources/{resourceId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      // Users can only create debit transactions on their own behalf. Admins can create anything.
+      allow create: if isAdmin() || (
+        isSignedIn() 
+        && incoming().userId == request.auth.uid 
+        && incoming().type == 'debit'
+      );
+      allow update, delete: if false; // Immutable ledger
+    }
+
+    match /user_resources/{urId} {
+      allow get: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      // Explicit constraint on list query
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      
+      // Allow user to write to unlock a resource
+      allow create: if isAdmin() || (
+        isSignedIn()
+        && incoming().userId == request.auth.uid
+      );
+      allow update, delete: if false; 
+    }
+
+  }
+}

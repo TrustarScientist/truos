@@ -1,0 +1,120 @@
+{
+  "entities": {
+    "user": {
+      "title": "User",
+      "description": "Represents any user across the operating system.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "student", "parent", "org_admin", "instructor"] },
+        "coinBalance": { "type": "number" },
+        "points": { "type": "number" },
+        "trustarId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "timestamp" }
+      },
+      "required": ["id", "name", "email", "role", "coinBalance", "points", "createdAt"]
+    },
+    "lead": {
+      "title": "Lead",
+      "description": "Captured potential prospect.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "interestTrack": { "type": "string" },
+        "experienceLevel": { "type": "string" },
+        "status": { "type": "string", "enum": ["new", "contacted", "converted"] },
+        "createdAt": { "type": "string", "format": "timestamp" }
+      },
+      "required": ["name", "phone", "interestTrack", "status", "createdAt"]
+    },
+    "cohort": {
+      "title": "Cohort",
+      "description": "A group of students enrolled in a track.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "track": { "type": "string" },
+        "mode": { "type": "string", "enum": ["online", "physical", "hybrid"] },
+        "planType": { "type": "string" },
+        "capacity": { "type": "number" },
+        "studentsCount": { "type": "number" },
+        "startDate": { "type": "string", "format": "timestamp" },
+        "createdAt": { "type": "string", "format": "timestamp" }
+      },
+      "required": ["name", "track", "mode", "capacity", "studentsCount", "createdAt"]
+    },
+    "student": {
+      "title": "Student",
+      "description": "An enrollment mapping linking a user to a cohort.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "cohortId": { "type": "string" },
+        "status": { "type": "string", "enum": ["trial", "active", "completed", "dropped"] },
+        "progress": { "type": "number" },
+        "skillLevel": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "timestamp" }
+      },
+      "required": ["userId", "name", "cohortId", "status", "progress", "skillLevel", "joinedAt"]
+    },
+    "resource": {
+      "title": "Resource",
+      "description": "Educational material or perk.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string", "enum": ["pdf", "video", "perk"] },
+        "cost": { "type": "number" },
+        "url": { "type": "string" }
+      },
+      "required": ["title", "description", "type", "cost", "url"]
+    },
+    "transaction": {
+      "title": "Transaction",
+      "description": "Coin economy ledger.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["credit", "debit"] },
+        "amount": { "type": "number" },
+        "reason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "timestamp" }
+      },
+      "required": ["userId", "type", "amount", "reason", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/user" },
+      "description": "Collection of all user accounts."
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/lead" },
+      "description": "Collection of leads generated."
+    },
+    "/cohorts/{cohortId}": {
+      "schema": { "$ref": "#/entities/cohort" },
+      "description": "Collection of learning cohorts."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/student" },
+      "description": "Collection of specific cohort enrollments."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/resource" },
+      "description": "Collection of unlockable resources."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/transaction" },
+      "description": "Ledger of coin transactions."
+    },
+    "/user_resources/{urId}": {
+      "description": "Mapping of unlocked resources per user."
+    }
+  }
+}
